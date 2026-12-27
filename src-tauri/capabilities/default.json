@@ -8,7 +8,12 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "opener:allow-open-path",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [
+        { "path": "$DOCUMENT/Control de Ventas/Save/Notas/**/*.pdf" }
+      ]
+    },
     "sql:default",
     "sql:allow-execute",
     "updater:default",

@@ -9,6 +9,7 @@ import NotaVentaForm from "../components/NotaVentaForm";
 import { useConfiguracion } from "../context/ConfiguracionContext";
 import { IconPencil, IconTrash, IconRecibo } from "../components/Icons";
 import { carpetaLegible, exportarNotaDeVenta } from "../lib/exportarNotaRemision";
+import { abrirNota, mostrarNotaEnCarpeta } from "../lib/abrirNota";
 import styles from "./HistorialVentas.module.css";
 
 type FiltroEstado = "todos" | "pagado" | "pendiente";
@@ -29,6 +30,8 @@ export default function HistorialVentas() {
   const [confirmandoBorrado, setConfirmandoBorrado] = useState(false);
   const [generandoRemision, setGenerandoRemision] = useState(false);
   const [avisoRemision, setAvisoRemision] = useState<string | null>(null);
+  // Ruta de la nota recién guardada, para poder mostrarla en el Explorador.
+  const [rutaRemision, setRutaRemision] = useState<string | null>(null);
 
   useEffect(() => {
     cargarNotas();
@@ -118,12 +121,20 @@ export default function HistorialVentas() {
   async function generarRemision() {
     setGenerandoRemision(true);
     setAvisoRemision(null);
+    setRutaRemision(null);
     try {
       const { exportado, ruta, carpeta } = await exportarNotaDeVenta(notaAbierta!.id!, manejaTipos);
+      if (!exportado) {
+        setAvisoRemision("No se reemplazó la nota anterior.");
+        return;
+      }
+      const abierta = await abrirNota(ruta);
+      const guardada = `${ruta.split("/").pop()} en ${carpetaLegible(carpeta)}.`;
+      setRutaRemision(ruta);
       setAvisoRemision(
-        exportado
-          ? `Se guardó ${ruta.split("/").pop()} en ${carpetaLegible(carpeta)}.`
-          : "No se reemplazó la nota anterior."
+        abierta
+          ? `Nota lista para imprimir. Se guardó ${guardada}`
+          : `La nota se guardó, pero no se pudo abrir. Está como ${guardada}`
       );
     } catch (err) {
       console.error(err);
@@ -131,6 +142,16 @@ export default function HistorialVentas() {
     } finally {
       setGenerandoRemision(false);
     }
+  }
+
+  async function mostrarRemisionEnCarpeta(ruta: string) {
+    if (await mostrarNotaEnCarpeta(ruta)) return;
+    const partes = ruta.split("/");
+    const archivo = partes.pop();
+    setRutaRemision(null);
+    setAvisoRemision(
+      `No se pudo mostrar la carpeta. Busca ${archivo} en ${carpetaLegible(partes.join("/"))}.`
+    );
   }
 
   // El error se propaga a propósito: lo muestra el propio diálogo.
@@ -376,7 +397,22 @@ export default function HistorialVentas() {
                 </button>
               </div>
 
-              {avisoRemision && <div className={styles.avisoRemision}>{avisoRemision}</div>}
+              {avisoRemision && (
+                <div className={styles.avisoRemision}>
+                  {avisoRemision}
+                  {rutaRemision && (
+                    <div className={styles.avisoRemisionAcciones}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => mostrarRemisionEnCarpeta(rutaRemision)}
+                      >
+                        Mostrar en carpeta
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           )}
         </Modal>
