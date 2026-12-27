@@ -127,7 +127,21 @@ export async function exportarNotaDeVenta(
   return await guardar(carpetaDelCliente(nota.cliente), nombre, pdf, true);
 }
 
-export async function exportarNotaEnBlanco(manejaTipos: boolean): Promise<NotaExportada> {
+// Errores de Windows cuando otro programa tiene el archivo tomado (32:
+// "sharing violation", 33: "lock violation"). El texto del mensaje viene en el
+// idioma del sistema; el código no cambia.
+function estaAbiertoEnOtroPrograma(err: unknown): boolean {
+  return /\(os error (32|33)\)/.test(String(err));
+}
+
+export interface NotaEnBlancoExportada extends NotaExportada {
+  /** El PDF estaba abierto en otro programa y se quedó el que ya existía. */
+  seConservoAnterior: boolean;
+}
+
+export async function exportarNotaEnBlanco(
+  manejaTipos: boolean
+): Promise<NotaEnBlancoExportada> {
   const [negocio, pagare, logos] = await Promise.all([
     leerDatosNegocio(),
     leerDatosPagare(),
@@ -153,5 +167,19 @@ export async function exportarNotaEnBlanco(manejaTipos: boolean): Promise<NotaEx
   // Se sobrescribe sin preguntar: es una plantilla idéntica cada vez, no hay
   // nada que perder y preguntarlo en cada generación sería puro estorbo.
   // No es de ningún cliente, así que se queda en Notas, a la vista.
-  return await guardar(CARPETA, 'Nota-en-blanco.pdf', pdf, false);
+  const nombre = 'Nota-en-blanco.pdf';
+  try {
+    return { ...(await guardar(CARPETA, nombre, pdf, false)), seConservoAnterior: false };
+  } catch (err) {
+    // Adobe bloquea el PDF mientras lo tiene abierto. Como la plantilla casi
+    // nunca cambia, sirve la que ya está. Con las notas de venta NO se hace:
+    // ahí la anterior podría traer datos viejos.
+    if (!estaAbiertoEnOtroPrograma(err)) throw err;
+    return {
+      exportado: false,
+      ruta: `${CARPETA}/${nombre}`,
+      carpeta: CARPETA,
+      seConservoAnterior: true,
+    };
+  }
 }

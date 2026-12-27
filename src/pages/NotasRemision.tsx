@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { openPath } from "@tauri-apps/plugin-opener";
-import { documentDir } from "@tauri-apps/api/path";
 import { listarNotasVenta, leerDatosNegocio } from "../db/database";
 import type { VentaConComprador } from "../lib/dashboardStats";
 import {
@@ -8,6 +6,7 @@ import {
   exportarNotaDeVenta,
   exportarNotaEnBlanco,
 } from "../lib/exportarNotaRemision";
+import { abrirNota, mostrarNotaEnCarpeta } from "../lib/abrirNota";
 import { useConfiguracion } from "../context/ConfiguracionContext";
 import { formatMoney, formatDateLong } from "../lib/format";
 import styles from "./NotasRemision.module.css";
@@ -20,11 +19,13 @@ type Resultado =
       archivo: string;
       ruta: string;
       carpeta: string;
-      /** La nota en blanco no es de nadie: no tiene carpeta de cliente que abrir. */
-      deCliente: boolean;
+      /** false si se guardó pero el visor de PDF no abrió. */
+      abierta: boolean;
+      /** Solo nota en blanco: estaba abierta en otro programa y no se reescribió. */
+      seConservoAnterior: boolean;
     }
   | { tipo: "cancelado" }
-  | { tipo: "error"; detalle: string };
+  | { tipo: "error"; titulo: string; detalle: string };
 
 export default function NotasRemision() {
   const { manejaTipos } = useConfiguracion();
@@ -85,14 +86,16 @@ export default function NotasRemision() {
         archivo: ruta.split("/").pop() ?? ruta,
         ruta,
         carpeta,
-        deCliente: true,
+        abierta: await abrirNota(ruta),
+        seConservoAnterior: false,
       });
     } catch (err) {
       console.error(err);
       setResultado({
         tipo: "error",
+        titulo: "No se pudo generar la nota.",
         detalle:
-          "No se pudo generar la nota. Revisa que el archivo no esté abierto en otro programa.",
+          "Revisa que el archivo no esté abierto en otro programa.",
       });
     } finally {
       setGenerando(null);
@@ -103,40 +106,39 @@ export default function NotasRemision() {
     setGenerando("blanco");
     setResultado(null);
     try {
-      const { ruta, carpeta } = await exportarNotaEnBlanco(manejaTipos);
+      const { ruta, carpeta, seConservoAnterior } = await exportarNotaEnBlanco(manejaTipos);
       setResultado({
         tipo: "exito",
         archivo: ruta.split("/").pop() ?? ruta,
         ruta,
         carpeta,
-        deCliente: false,
+        abierta: await abrirNota(ruta),
+        seConservoAnterior,
       });
     } catch (err) {
       console.error(err);
       setResultado({
         tipo: "error",
+        titulo: "No se pudo generar la nota en blanco.",
         detalle:
-          "No se pudo generar la nota en blanco. Revisa que el archivo no esté abierto en otro programa.",
+          "Revisa que el archivo no esté abierto en otro programa.",
       });
     } finally {
       setGenerando(null);
     }
   }
 
-  // Abre el PDF en el visor del sistema, que es desde donde se imprime, o una
-  // carpeta en el Explorador: openPath hace lo mismo que un doble clic.
-  // `carpeta` solo sirve para decirle al usuario dónde buscar si falla.
-  async function abrir(ruta: string, carpeta: string) {
-    try {
-      const documentos = await rutaDocumentos();
-      await openPath(`${documentos}\\${ruta.replace(/\//g, "\\")}`);
-    } catch (err) {
-      console.error(err);
-      setResultado({
-        tipo: "error",
-        detalle: `No se pudo abrir. Búscalo en ${carpetaLegible(carpeta)}.`,
-      });
-    }
+  async function volverAAbrir(nota: Extract<Resultado, { tipo: "exito" }>) {
+    setResultado({ ...nota, abierta: await abrirNota(nota.ruta) });
+  }
+
+  async function mostrarEnCarpeta(nota: Extract<Resultado, { tipo: "exito" }>) {
+    if (await mostrarNotaEnCarpeta(nota.ruta)) return;
+    setResultado({
+      tipo: "error",
+      titulo: "No se pudo mostrar la carpeta.",
+      detalle: `Busca ${nota.archivo} en ${carpetaLegible(nota.carpeta)}.`,
+    });
   }
 
   return (
@@ -228,7 +230,7 @@ export default function NotasRemision() {
             onClick={generarDeVenta}
             disabled={!seleccionada || generando !== null}
           >
-            {generando === "venta" ? "Generando..." : "Generar nota"}
+            {generando === "venta" ? "Generando..." : "Abrir nota"}
           </button>
           {!seleccionada && !cargando && notas.length > 0 && (
             <span className={styles.pista}>Elige una venta de la lista.</span>
@@ -249,35 +251,48 @@ export default function NotasRemision() {
             onClick={generarEnBlanco}
             disabled={generando !== null}
           >
-            {generando === "blanco" ? "Generando..." : "Generar nota en blanco"}
+            {generando === "blanco" ? "Generando..." : "Abrir nota en blanco"}
           </button>
         </div>
       </div>
 
       {resultado?.tipo === "exito" && (
-        <div className={`${styles.aviso} ${styles.avisoExito}`}>
-          <strong>Nota generada.</strong>
+        <div
+          className={`${styles.aviso} ${
+            resultado.abierta ? styles.avisoExito : styles.avisoNeutral
+          }`}
+        >
+          <strong>
+            {resultado.abierta
+              ? "Nota lista para imprimir."
+              : "La nota se guardó, pero no se pudo abrir."}
+          </strong>
+          {resultado.seConservoAnterior && (
+            <span>
+              Ya la tenías abierta en otro programa, así que se usó esa misma. Si
+              cambiaste los datos de tu negocio, ciérrala y vuelve a abrirla desde
+              aquí para actualizarla.
+            </span>
+          )}
           <span>
-            Se guardó <strong>{resultado.archivo}</strong> en{" "}
+            {resultado.seConservoAnterior ? "Está guardada como" : "Se guardó"} <strong>{resultado.archivo}</strong> en{" "}
             {carpetaLegible(resultado.carpeta)}.
           </span>
           <div className={styles.abrirAcciones}>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => abrir(resultado.ruta, resultado.carpeta)}
+              onClick={() => volverAAbrir(resultado)}
             >
-              Abrir e imprimir
+              {resultado.abierta ? "Volver a abrir" : "Intentar abrir de nuevo"}
             </button>
-            {resultado.deCliente && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => abrir(resultado.carpeta, resultado.carpeta)}
-              >
-                Abrir carpeta del cliente
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => mostrarEnCarpeta(resultado)}
+            >
+              Mostrar en carpeta
+            </button>
           </div>
         </div>
       )}
@@ -290,17 +305,10 @@ export default function NotasRemision() {
 
       {resultado?.tipo === "error" && (
         <div className={`${styles.aviso} ${styles.avisoError}`}>
-          <strong>No se pudo generar.</strong>
+          <strong>{resultado.titulo}</strong>
           <span>{resultado.detalle}</span>
         </div>
       )}
     </div>
   );
-}
-
-// openPath necesita la ruta absoluta; writeFile trabaja con rutas relativas a
-// Documentos, así que hay que resolver la base.
-async function rutaDocumentos(): Promise<string> {
-  const dir = await documentDir();
-  return dir.replace(/[\\/]+$/, "");
 }
