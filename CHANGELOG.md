@@ -8,6 +8,30 @@ cifra cuando hay función nueva y la tercera cuando solo son correcciones.
 
 ---
 
+## [1.6.1] — 2026-12-27
+
+Las notas de remisión ahora se abren solas, listas para imprimir. Ya no hace falta buscarlas en el explorador de archivos.
+
+### Cambiado
+- Al pulsar **"Abrir nota"** o **"Abrir nota en blanco"**, la nota se guarda y
+  se abre en el visor de PDF. También desde el detalle de una venta en el
+  **Historial**.
+- Nuevo botón **"Mostrar en carpeta"**, que abre el Explorador con la nota ya
+  seleccionada. Reemplaza a "Abrir carpeta del cliente".
+
+### Corregido
+- "Abrir e imprimir" y "Abrir carpeta del cliente" mostraban un error y nunca
+  abrían nada.
+- Si la nota se guardó pero no se pudo abrir, el aviso ahora lo dice así, en
+  lugar de "No se pudo generar".
+- Si la nota en blanco ya estaba abierta en otro programa, se usa esa misma en
+  lugar de mostrar un error.
+
+### Notas técnicas
+- Sin migraciones de base de datos nuevas.
+
+---
+
 ## [1.6.0] — 2026-10-19
 
 Nueva versión con notas de remisión: ya puedes generar en PDF la nota para entregarle al cliente, con los datos de tu negocio y hasta dos logos, por ejemplo uno por cada marca de hilo que vendes.
